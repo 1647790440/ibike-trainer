@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import List, Optional
@@ -19,6 +20,21 @@ from typing import List, Optional
 from bleak import BleakError, BleakScanner
 
 log = logging.getLogger("ibike.ble")
+
+
+# 全进程只允许一个扫描在跑。
+# bleak 的 BleakScanner.discover 是进程级共享的：骑行台在后台自动重连时也会扫描，
+# 如果心率带的重连恰好同时发起第二次扫描，两边都会拿到不完整的结果（甚至抛错）。
+# 真机踩过：骑行台和心率带同时掉线，骑行台扫到了、心率带没扫到，于是一直用旧地址
+# 重连直到放弃；而用户手动点"扫描蓝牙设备"时（没有别的扫描在跑）一次就成功。
+_scan_lock: Optional[asyncio.Lock] = None
+
+
+def _get_scan_lock() -> "asyncio.Lock":
+    global _scan_lock
+    if _scan_lock is None:
+        _scan_lock = asyncio.Lock()
+    return _scan_lock
 
 
 class BleScanError(RuntimeError):
@@ -42,7 +58,8 @@ async def scan_raw(timeout: float = 8.0) -> List[RawDevice]:
     用户判断，而且 FTMS 和心率带都一定会在广播里带名字或服务 UUID。
     """
     try:
-        found = await BleakScanner.discover(timeout=timeout, return_adv=True)
+        async with _get_scan_lock():
+            found = await BleakScanner.discover(timeout=timeout, return_adv=True)
     except BleakError as exc:
         raise BleScanError(str(exc)) from exc
     except Exception as exc:                    # noqa: BLE001

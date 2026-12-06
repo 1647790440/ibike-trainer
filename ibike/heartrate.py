@@ -57,7 +57,7 @@ RECONNECT_DELAYS_S = (2.0, 5.0, 10.0, 20.0, 30.0)
 # 永远不会触发。这里用一个静默看门狗兜住这种情况。
 HR_SILENT_RESTART_S = 20.0
 HR_WATCHDOG_INTERVAL_S = 5.0
-HR_RECONNECT_SCAN_S = 4.0      # 重连时每轮扫描的窗口
+HR_RECONNECT_SCAN_S = 6.0      # 重连时每轮扫描的窗口（太短会漏掉广播间隔长的带子）
 
 # 物理上不可能的心率：用来识别"带子没戴好/电极没湿"而不是照单全收
 HR_MIN_PLAUSIBLE = 25
