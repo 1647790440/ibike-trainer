@@ -217,6 +217,7 @@ class HeartRateClient:
         self._reconnect_task: Optional[asyncio.Task] = None
         self._watchdog_task: Optional[asyncio.Task] = None
         self._scanning = False
+        self._last_scan_note = ""
         self._closing = False
         self._disconnect_reason = ""
 
@@ -428,7 +429,8 @@ class HeartRateClient:
         可它其实就在旁边广播着，只是地址变了。
         """
         attempt = 0
-        for delay in RECONNECT_DELAYS_S:
+        while True:
+            delay = RECONNECT_DELAYS_S[min(attempt, len(RECONNECT_DELAYS_S) - 1)]
             await asyncio.sleep(delay)
             attempt += 1
             if self._closing or not self.auto_reconnect:
@@ -447,7 +449,14 @@ class HeartRateClient:
                     log.warning("心率带重连失败（%s）：%s", address, exc)
             if last_error is not None:
                 log.warning("心率带第 %d 轮重连失败：%s", attempt, last_error)
-        self._emit_event("hr-reconnect-gave-up", "心率带重连多次失败，请在设置里重新连接")
+                if attempt <= 2 or attempt % 5 == 0:
+                    self._emit_event(
+                        "hr-reconnecting",
+                        "心率带重连还在试（第 {} 轮）：{}{}".format(
+                            attempt, last_error, self._last_scan_note))
+            # 不再"试满 5 次就放弃"：真机上带子可能十几分钟后才回到可连状态
+            # （省电休眠、被别的设备短暂占用），和骑行台一样退避到 30 秒一直试，
+            # 直到连上或者用户主动断开。
 
     async def _reconnect_candidates(self, use_scan: bool) -> List[str]:
         """这一轮要试哪些地址：记住的 + （需要时）刚扫到的（排在前面）。"""
@@ -465,6 +474,8 @@ class HeartRateClient:
             log.info("心率带重连扫描异常", exc_info=True)
         finally:
             self._scanning = False
+        self._last_scan_note = ("（扫描到 {} 根心率带）".format(len(scanned))
+                                if scanned else "（扫描没找到心率带）")
         # 扫到的排前面（那才是现在有效的地址），记住的放最后兜底
         return scanned + ([saved] if saved and saved not in scanned else [])
 
